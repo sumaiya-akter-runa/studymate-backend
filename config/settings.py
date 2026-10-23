@@ -1,12 +1,11 @@
-"""
+﻿"""
 FILE: config/settings.py
-PURPOSE: Main configuration of the whole Django project: which apps are enabled,
-         the database (PostgreSQL), the login method (JWT) and the AI key.
-         Secrets are read from the .env file.
+PURPOSE: Main configuration of the whole Django project.
 """
 import os
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import urlparse, unquote
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -59,16 +58,31 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.getenv("POSTGRES_DB", "studymate"),
-        "USER": os.getenv("POSTGRES_USER", "studymate"),
-        "PASSWORD": os.getenv("POSTGRES_PASSWORD", "studymate123"),
-        "HOST": os.getenv("POSTGRES_HOST", "db"),
-        "PORT": os.getenv("POSTGRES_PORT", "5432"),
+_db_url = os.getenv("DATABASE_URL")
+if _db_url:
+    _db = urlparse(_db_url)
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": _db.path.lstrip("/"),
+            "USER": unquote(_db.username or ""),
+            "PASSWORD": unquote(_db.password or ""),
+            "HOST": _db.hostname,
+            "PORT": _db.port or 5432,
+            "OPTIONS": {"sslmode": "require"},
+        }
     }
-}
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": os.getenv("POSTGRES_DB", "studymate"),
+            "USER": os.getenv("POSTGRES_USER", "studymate"),
+            "PASSWORD": os.getenv("POSTGRES_PASSWORD", "studymate123"),
+            "HOST": os.getenv("POSTGRES_HOST", "db"),
+            "PORT": os.getenv("POSTGRES_PORT", "5432"),
+        }
+    }
 
 AUTH_USER_MODEL = "users.User"
 AUTH_PASSWORD_VALIDATORS = [
@@ -88,7 +102,7 @@ SIMPLE_JWT = {
     "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
 }
 
-CORS_ALLOW_ALL_ORIGINS = DEBUG
+CORS_ALLOW_ALL_ORIGINS = True
 
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "Asia/Dhaka"
@@ -100,12 +114,13 @@ MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-# --- AI (Gemini) ---
+# --- AI ---
+GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 
 # --- RAG (PDF question answering) ---
 GEMINI_EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
-EMBEDDING_DIMENSIONS = 768          # size of each embedding vector (must match the database column)
-MAX_UPLOAD_MB = 10                  # largest PDF we accept
-MAX_CHUNKS_PER_DOCUMENT = 400       # safety limit so one upload cannot take forever
+EMBEDDING_DIMENSIONS = 768
+MAX_UPLOAD_MB = 10
+MAX_CHUNKS_PER_DOCUMENT = 400
