@@ -3,10 +3,9 @@ FILE: documents/views.py
 PURPOSE: The PDF API endpoints. All of them need a logged-in user (Bearer token).
 
   POST   /api/documents/upload        -> upload a PDF (multipart form: file, title)
-                                         answers at once with status "processing";
-                                         the work continues in the background
+                                         the PDF is processed right away (no Celery)
   GET    /api/documents/              -> list my PDFs
-  GET    /api/documents/<id>          -> details + status (poll this until "ready")
+  GET    /api/documents/<id>          -> details + status ("ready" or "failed")
   DELETE /api/documents/<id>          -> delete a PDF and its chunks
   POST   /api/documents/<id>/ask      -> ask a question about a PDF
   GET    /api/documents/<id>/summary  -> the saved summary ("" if none yet)
@@ -17,7 +16,6 @@ import logging
 
 from django.conf import settings
 from django.shortcuts import get_object_or_404
-from kombu.exceptions import OperationalError
 from rest_framework import generics, status
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
@@ -53,18 +51,13 @@ class DocumentUploadView(APIView):
         title = (request.data.get("title") or upload.name)[:200]
         document = Document.objects.create(user=request.user, title=title, file=upload)
 
-        # 3) Hand the slow work to the background worker and answer immediately
+        # 3) Process the PDF right here (no Celery / Redis needed)
         try:
-            process_document_task.delay(document.id)
-        except OperationalError as e:  # Redis is not reachable
-            logger.error("Could not reach Redis (Celery broker): %s", e)
-            document.delete()
-            return Response(
-                {"error": "The background service is not available. Please try again shortly."},
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
-            )
+            process_document_task(document.id)
+        except Exception as e:
+            logger.exception("PDF processing failed: %s", e)
+        document.refresh_from_db()  # picks up status "ready" or "failed"
 
-        # 202 Accepted = "received, still working on it"
         return Response(DocumentSerializer(document).data, status=status.HTTP_202_ACCEPTED)
 
 
