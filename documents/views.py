@@ -13,6 +13,8 @@ PURPOSE: The PDF API endpoints. All of them need a logged-in user (Bearer token)
   POST   /api/documents/<id>/summary  -> make the summary (or return the saved one);
                                          send {"regenerate": true} to write a new one
 """
+import logging
+
 from django.conf import settings
 from django.shortcuts import get_object_or_404
 from kombu.exceptions import OperationalError
@@ -27,6 +29,8 @@ from .models import Document
 from .serializers import AskSerializer, DocumentSerializer
 from .services import answer_question, summarize_document
 from .tasks import process_document_task
+
+logger = logging.getLogger(__name__)
 
 
 class DocumentUploadView(APIView):
@@ -52,7 +56,8 @@ class DocumentUploadView(APIView):
         # 3) Hand the slow work to the background worker and answer immediately
         try:
             process_document_task.delay(document.id)
-        except OperationalError:  # Redis is not reachable
+        except OperationalError as e:  # Redis is not reachable
+            logger.error("Could not reach Redis (Celery broker): %s", e)
             document.delete()
             return Response(
                 {"error": "The background service is not available. Please try again shortly."},
